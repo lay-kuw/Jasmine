@@ -91,15 +91,16 @@ services:
       - /etc/jasmine/key:/secrets/key:ro
       - /etc/jasmine/trust:/trust:ro
       - /var/lib/jasmine/socket:/run/jasmine
+  # Tasks wait on SSH, ICMP and SMTP. Threads keep one process per worker instead of one per slot.
   worker-capture:
     <<: *app
-    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "capture", "-c", "20"]
+    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "capture", "--pool", "threads", "-c", "20"]
   worker-mail:
     <<: *app
-    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "mail", "-c", "2"]
+    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "mail", "--pool", "threads", "-c", "2"]
   worker-ping:
     <<: *app
-    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "ping", "-c", "20"]
+    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "ping", "--pool", "threads", "-c", "20"]
     sysctls: {net.ipv4.ping_group_range: "16001 16001"}
   scheduler:
     <<: *app
