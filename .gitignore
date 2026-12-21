@@ -26,10 +26,8 @@ prototype/.local/
 *.tgz
 *.dump
 
-# Editor / OS / agent files
+# Editor, OS and local instruction files
 .DS_Store
 .idea/
 .vscode/
 AGENTS.md
-CLAUDE.md
-.claude/
