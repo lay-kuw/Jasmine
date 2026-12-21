@@ -148,5 +148,6 @@ if __name__ == "__main__":
                 last_check = time.time()
             tick(time.time())
         except Exception as e:
-            logging.warning("scheduler: %s", type(e).__name__)
+            # The message names the failing dependency; connection URLs carry no password here.
+            logging.warning("scheduler: %s: %s", type(e).__name__, str(e).splitlines()[0][:200] if str(e) else "")
         time.sleep(1)

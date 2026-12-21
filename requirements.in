@@ -11,3 +11,4 @@ cryptography
 paramiko>=4,<6
 croniter
 regex
+packaging

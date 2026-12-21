@@ -111,6 +111,8 @@ dc config --quiet
 dc run --rm --no-deps -T api python - <<'PYTHON'
 import os, socket, tempfile
 from backend.db import ROOT, KEY, cipher
+# Import every entry point so that a missing dependency fails here, before the service is enabled.
+import backend.api, backend.scheduler, backend.worker, kombu.transport.redis
 if os.getuid()!=16001 or KEY.stat().st_uid!=16001:
     raise SystemExit('Invalid UID or key owner')
 cipher()

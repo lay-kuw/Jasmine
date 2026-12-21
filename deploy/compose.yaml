@@ -68,6 +68,8 @@ services:
       test:
         - CMD
         - python
+        - -I
+        - -S
         - -c
         - |
           import socket, http.client
@@ -80,9 +82,9 @@ services:
               if r.status != 200:
                   raise SystemExit(1)
       interval: 15s
-      timeout: 5s
+      timeout: 10s
       retries: 5
-      start_period: 10s
+      start_period: 120s
     command: ["uvicorn", "backend.api:app", "--uds", "/run/jasmine/api.sock", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
     volumes:
       - /var/lib/jasmine/data:/data
