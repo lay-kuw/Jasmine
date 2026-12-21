@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+alembic
+psycopg[binary]
+redis
+celery
+ldap3
+argon2-cffi
+cryptography
+paramiko>=4,<6
+croniter
+regex

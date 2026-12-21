@@ -1,0 +1,20 @@
+[Unit]
+Description=Jasmine Hub
+Requires=docker.service
+After=network-online.target docker.service
+PartOf=docker.service
+RequiresMountsFor=/etc/jasmine /opt/jasmine /var/lib/jasmine
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/jasmine/deploy
+ExecStartPre=/usr/bin/docker compose --env-file /etc/jasmine/settings config --quiet
+ExecStart=/usr/bin/docker compose --env-file /etc/jasmine/settings up -d --no-build --pull never --wait
+ExecStop=/usr/bin/docker compose --env-file /etc/jasmine/settings stop
+TimeoutStartSec=240
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target

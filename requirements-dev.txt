@@ -1,0 +1,6 @@
+-r requirements.txt
+httpx==0.29.0
+pgserver==0.1.4
+pytest==9.2.0
+redislite==6.2.912183
+ruff==0.17.8

@@ -1,0 +1,121 @@
+name: jasmine
+x-hardening: &harden
+  restart: unless-stopped
+  pull_policy: never
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options: { max-size: "10m", max-file: "3" }
+x-app: &app
+  <<: *harden
+  image: jasmine-api:local
+  read_only: true
+  cap_drop: [ALL]
+  sysctls: {net.ipv4.ping_group_range: "1 0"}
+  tmpfs: ["/tmp:mode=1777,nosuid,nodev"]
+  volumes:
+    - /var/lib/jasmine/data:/data
+    - /etc/jasmine/key:/secrets/key:ro
+    - /etc/jasmine/trust:/trust:ro
+  environment:
+    DATABASE_URL: postgresql+psycopg://jasmine:${DB_PASS:?}@postgres/jasmine
+    REDIS_URL: redis://:${REDIS_PASS:?}@redis:6379/0
+    JASMINE_KEY: /secrets/key
+    JASMINE_DATA: /data
+    JASMINE_ORIGIN: https://${HOSTNAME_JASMINE:?}
+    JASMINE_CIDRS: ${JASMINE_CIDRS:-}
+    JASMINE_SERVERS: ${JASMINE_SERVERS:-}
+    JASMINE_ADMIN_IPS: ${JASMINE_ADMIN_IPS:?}
+    SSL_CERT_FILE: /trust/ca.pem
+    LDAP_CA: /trust/ca.pem
+    SMTP_CA: /trust/ca.pem
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+  networks: [db, outbound]
+  stop_grace_period: 120s
+services:
+  postgres:
+    <<: *harden
+    image: postgres:16-bookworm
+    volumes:
+      - /var/lib/jasmine/postgres:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASS:?}
+      APP_PASS: ${DB_PASS:?}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [db]
+  redis:
+    <<: *harden
+    image: redis:7.4-alpine
+    volumes: [/var/lib/jasmine/redis:/data]
+    environment: {REDISCLI_AUTH: "${REDIS_PASS:?}"}
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASS:?}"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [db]
+  api:
+    <<: *app
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import socket, http.client
+          with socket.socket(socket.AF_UNIX) as s:
+              s.settimeout(3)
+              s.connect('/run/jasmine/api.sock')
+              s.sendall(b'GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n')
+              r = http.client.HTTPResponse(s)
+              r.begin()
+              if r.status != 200:
+                  raise SystemExit(1)
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    command: ["uvicorn", "backend.api:app", "--uds", "/run/jasmine/api.sock", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    volumes:
+      - /var/lib/jasmine/data:/data
+      - /etc/jasmine/key:/secrets/key:ro
+      - /etc/jasmine/trust:/trust:ro
+      - /var/lib/jasmine/socket:/run/jasmine
+  worker-capture:
+    <<: *app
+    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "capture", "-c", "20"]
+  worker-mail:
+    <<: *app
+    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "mail", "-c", "2"]
+  worker-ping:
+    <<: *app
+    command: ["celery", "-A", "backend.worker:celery", "worker", "-Q", "ping", "-c", "20"]
+    sysctls: {net.ipv4.ping_group_range: "16001 16001"}
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "backend.scheduler"]
+  nginx:
+    <<: *harden
+    image: jasmine-web:local
+    ports: ["443:8443"]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: ["/tmp:mode=1777,nosuid,nodev"]
+    depends_on:
+      api: {condition: service_healthy}
+    volumes:
+      - /etc/jasmine/tls:/tls:ro
+      - /var/lib/jasmine/socket:/run/jasmine:ro
+    networks: [edge]
+networks:
+  db: {internal: true}
+  edge: {}
+  outbound: {}

@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+.pytest_cache/
+.ruff_cache/
+
+# Node / build output
+node_modules/
+dist/
+*.log
+.local-ui-sbom.json
+
+# Local development state, test runtimes and tooling
+.local/
+.local-tools/
+.runtime/
+prototype/.local/
+
+# Secrets and generated archives must never be committed
+*.pem
+*.key
+*.tar
+*.tar.*
+*.tgz
+*.dump
+
+# Editor / OS / agent files
+.DS_Store
+.idea/
+.vscode/
+AGENTS.md
+CLAUDE.md
+.claude/
