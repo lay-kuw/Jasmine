@@ -158,3 +158,70 @@ class DriverTests(unittest.TestCase):
                 session=d._connect(resources,e,e.host)
                 self.assertTrue(session.is_authenticated())
                 self.assertNotIn('sha1', session.local_mac)
+
+
+class LegacySSHTests(unittest.TestCase):
+    """Old devices: SHA-1 key exchange and ssh-rsa host keys, approved per device only."""
+
+    def handshake(self, allowed, server_algorithms):
+        from backend.drivers import legacy
+
+        class Server(paramiko.ServerInterface):
+            def check_auth_password(self, username, password):
+                return paramiko.AUTH_SUCCESSFUL if password == 'test-only' else paramiko.AUTH_FAILED
+
+        with ExitStack() as resources:
+            client, server = socket.socketpair()
+            resources.callback(client.close)
+            resources.callback(server.close)
+            cls, _ = legacy.transport(server_algorithms)
+            modern = dict(kex=list(paramiko.Transport._preferred_kex),
+                          keys=list(paramiko.Transport._preferred_keys))
+            transport = cls(server, disabled_algorithms=modern)
+            if any('group-exchange' in a for a in server_algorithms) and not transport.load_server_moduli():
+                self.skipTest('Group exchange needs /etc/ssh/moduli on the test host')
+            resources.callback(transport.close)
+            key = legacy.LegacyRSAKey(key=paramiko.RSAKey.generate(2048).key)
+            transport.add_server_key(key)
+            transport.start_server(event=threading.Event(), server=Server())
+            e = replace(DEVICE.target, fingerprint=key.fingerprint)
+            with patch('socket.create_connection', return_value=client):
+                session = d._connect(resources, e, e.host, allowed=allowed)
+                # The server offers exactly one key exchange, so success means it was agreed.
+                return session.is_authenticated(), session.host_key_type
+
+    def test_legacy_device_needs_exception(self):
+        old = ['diffie-hellman-group14-sha1', 'ssh-rsa']
+        with self.assertRaisesRegex(d.DriverError, 'TARGET_CONNECTION'):
+            self.handshake((), old)
+        self.assertEqual(self.handshake(tuple(old), old), (True, 'ssh-rsa'))
+
+    def test_group1_and_gex(self):
+        for kex in ('diffie-hellman-group1-sha1', 'diffie-hellman-group-exchange-sha1'):
+            self.assertEqual(self.handshake((kex, 'ssh-rsa'), [kex, 'ssh-rsa']), (True, 'ssh-rsa'))
+            with self.assertRaisesRegex(d.DriverError, 'TARGET_CONNECTION'):
+                self.handshake(('diffie-hellman-group14-sha1', 'ssh-rsa'), [kex, 'ssh-rsa']) if kex != 'diffie-hellman-group14-sha1' else None
+
+    def test_exception_is_scoped(self):
+        from backend.drivers import legacy
+        cls, disabled = legacy.transport(())
+        self.assertIs(cls, paramiko.Transport)
+        self.assertIn('diffie-hellman-group14-sha1', disabled['kex'])
+        cls, disabled = legacy.transport(['aes128-cbc'])
+        self.assertNotIn('aes128-cbc', disabled['ciphers'])
+        self.assertIn('3des-cbc', disabled['ciphers'])
+        self.assertNotIn('ssh-rsa', cls._preferred_keys)
+        self.assertNotIn('ssh-rsa', paramiko.Transport._preferred_keys)
+        self.assertEqual(legacy.KexGroup1SHA1.P.bit_length(), 1024)
+        with self.assertRaisesRegex(d.DriverError, 'LEGACY_SSH_UNSUPPORTED'):
+            d._connect(ExitStack(), DEVICE.target, '192.0.2.1', allowed=('ssh-dss',))
+
+    @patch('backend.drivers._open')
+    def test_context_session_keeps_exception(self, opened):
+        channel = opened.return_value.open_session.return_value
+        channel.recv.side_effect = [b'fw#', b'fw#', b'fw#', b'fw#', b'ok\nfw#']
+        target = DEVICE.target
+        dev = replace(DEVICE, os='ASA', contexts=('ctx1',), context_targets={'ctx1': target}, legacy=('aes128-cbc',))
+        with d.Driver(dev, NET) as driver:
+            self.assertEqual(driver.execute_registered('version', 'ctx1'), 'ok')
+        self.assertTrue(all(c.args[1].legacy == ('aes128-cbc',) for c in opened.call_args_list))

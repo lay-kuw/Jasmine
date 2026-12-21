@@ -4,7 +4,7 @@
 
 Ubuntu Server 24.04 LTS 専用ホストを想定。8 vCPU、16 GB RAM、OS 100 GB、ログ 1 TB が設計上の初期案。空き TCP 443、Python 3、OpenSSL、curl、systemd、Docker Engine と Compose v2 を使用。Docker が未導入の場合、オンライン導入では Ubuntu の Docker パッケージを apt で導入する。専用ホストの UID/GID 16001 を他の用途に割り当てない。
 
-1. 承認済みのソースを取得し、リポジトリのルートで `sudo ./scripts/install.sh` を実行する。サービスは OS 起動時に自動起動する。
+1. 承認済みのソースを `git clone` などで取得し、リポジトリのルートで `sudo ./scripts/install.sh` を実行する。質問は最初にまとめて行い、その後はビルドから起動確認まで自動で進む。サービスは OS 起動時に自動起動する。無人導入では `INSTALL_HOST` `INSTALL_ADMIN_IPS` `INSTALL_CIDRS` `INSTALL_SERVERS` `INSTALL_ADMIN_PASSWORD` を環境変数で指定し `sudo -E` で実行する。
 2. 利用する FQDN または IPv4、緊急管理者の送信元 IP、管理する機器・踏み台の CIDR、LDAP/SMTP 接続先ホスト名を入力。複数は空白なしのカンマ区切り。許可するネットワークは必要最小限にする。緊急管理者の接続元は nginx から見える IP を使用する。
 3. 緊急管理者 `admin` のパスワードを16文字以上で設定。固定パスワードはない。`https://指定したホスト名/` を開く。
 4. `sudo /opt/jasmine/scripts/verify.sh` で HTTPS、DB、Redis、各サービスを確認。`sudo systemctl status jasmine`、`sudo journalctl -u jasmine` で起動状態を確認。個別ログは `sudo docker compose -f /opt/jasmine/deploy/compose.yaml --env-file /etc/jasmine/settings logs --tail 100` を使用する。`docker compose config` の通常出力は秘密情報を含むため共有しない。
@@ -53,7 +53,7 @@ sudo ./scripts/restore.sh /mnt/data/backup01 /mnt/keys/backup01 "$PWD"
 
 ## 機器の承認
 
-SSH ホスト鍵は別経路で確認した `SHA256:...` 指紋を機器と踏み台に個別登録する。未登録、不一致、未対応方式は拒否。旧式方式の許可は未対応。踏み台 Ping は Linux の固定 `/usr/bin/ping` の実行が許可される場合のみ有効にする。資格情報には読み取り専用の機器側 AAA を適用する。
+SSH ホスト鍵は別経路で確認した `SHA256:...` 指紋を機器と踏み台に個別登録する。未登録、不一致、未対応方式は拒否。踏み台 Ping は Linux の固定 `/usr/bin/ping` の実行が許可される場合のみ有効にする。資格情報には読み取り専用の機器側 AAA を適用する。
 
 | OS | コンテキスト | Termon 候補 | 実機検証 |
 |---|---|---|---|
@@ -63,14 +63,25 @@ SSH ホスト鍵は別経路で確認した `SHA256:...` 指紋を機器と踏�
 | FortiOS | VDOM 専用アカウント | 未対応 | 未実施 |
 | PAN-OS | VSYS 専用アカウント | 未対応 | 未実施 |
 
+### 旧式 SSH の例外
+
+既定では SHA-1 鍵交換、ssh-rsa（SHA-1 署名）、CBC 暗号、SHA-1 / MD5 の MAC を使用しない。これらしか提供しない旧機器は、管理者が機器の編集画面で「旧式 SSH 例外」を設定した場合だけ接続できる。必要なアルゴリズムを互換性試験で確認して最小限だけ選び、理由・承認者・期限（最長1年、JST の当日末まで）を入力する。例外は対象機器への接続にだけ適用し、踏み台と他の機器には適用しない。期限を過ぎると `LEGACY_SSH_EXPIRED` として接続を拒否し、一覧に「旧式SSH 期限切れ」と表示する。ssh-dss（DSA 鍵）は SSH ライブラリが対応していないため接続できない。
+
+| 種類 | 選択できる方式 |
+|---|---|
+| 鍵交換 | diffie-hellman-group14-sha1、diffie-hellman-group-exchange-sha1、diffie-hellman-group1-sha1 |
+| ホスト鍵・公開鍵署名 | ssh-rsa |
+| 暗号 | aes128-cbc、aes192-cbc、aes256-cbc、3des-cbc |
+| MAC | hmac-sha1、hmac-sha1-96、hmac-md5、hmac-md5-96 |
+
 各コンテキストには、対象だけを閲覧可能なアカウントを管理者が割り当てる。実機の OS 版、権限、ページング、コマンド実行結果を承認環境で照合し、運用前に検証記録を残す。設定モードへの遷移や自由入力 CLI は提供しない。
 
 ## Installation and recovery
 
 Use a dedicated Ubuntu Server 24.04 host with TCP 443 available. Reserve UID/GID 16001. Provision an internal CA certificate chain and key in `/etc/jasmine/tls` as `fullchain.pem` and `server.key`. Without these files, installation creates a 30-day test certificate. Use the internal CA bundle at `/etc/jasmine/trust/ca.pem` for LDAP and SMTP.
 
-Run `sudo ./scripts/install.sh` in a verified checkout. Enter the FQDN or IPv4 address, emergency access source IPs, approved target and jump CIDRs, LDAP/SMTP host names and a unique admin password of at least 16 characters. Separate lists with commas. Restrict network access outside Docker as well. Check `sudo /opt/jasmine/scripts/verify.sh`. The systemd unit is `jasmine.service`.
+Run `sudo ./scripts/install.sh` in a verified checkout (for example a `git clone`). All questions are asked up front; set `INSTALL_HOST`, `INSTALL_ADMIN_IPS`, `INSTALL_CIDRS`, `INSTALL_SERVERS` and `INSTALL_ADMIN_PASSWORD` with `sudo -E` for unattended installation. Enter the FQDN or IPv4 address, emergency access source IPs, approved target and jump CIDRs, LDAP/SMTP host names and a unique admin password of at least 16 characters. Separate lists with commas. Restrict network access outside Docker as well. Check `sudo /opt/jasmine/scripts/verify.sh`. The systemd unit is `jasmine.service`.
 
 For isolated deployments, build a matching release using `scripts/export.sh`. Supply the approved Ubuntu package set if Docker and Compose v2 are absent. Sign SHA256SUMS with OpenSSL dgst -sha256, save SHA256SUMS.sig, and provision the verified public key separately as /etc/jasmine-release.pub. Run the OpenSSL signature verification and SHA256 checks shown above before executing any scripts on the media. Review collected notices in licenses/ and verify redistribution obligations. Use `sudo ./scripts/install.sh --offline "$PWD"`. Preserve each image archive and its ID list. Keep backups and secrets out of release media.
 
-During a maintenance window, run `backup.sh DATA_PATH KEY_PATH` with separate, new locations on encrypted storage. The service stops temporarily. Use `upgrade.sh DATA_PATH KEY_PATH --offline RELEASE_PATH` to back up and upgrade. Reserve space for a trial database restore and migration. If the upgrade fails before the migration-started marker is written, the installer attempts to restart the previous release. After that marker, never start old code on the migrated database. Restore only trusted backups on a clean host with `restore.sh DATA_PATH KEY_PATH RELEASE_PATH` using the original release. Check authentication, encrypted credentials, artifacts and pending work before resuming operations.
+During a maintenance window, run `backup.sh DATA_PATH KEY_PATH` with separate, new locations on encrypted storage. The service stops temporarily. Use `upgrade.sh DATA_PATH KEY_PATH --offline RELEASE_PATH` to back up and upgrade. Reserve space for a trial database restore and migration. If the upgrade fails before the migration-started marker is written, the installer attempts to restart the previous release. After that marker, never start old code on the migrated database. Legacy SSH algorithms (SHA-1 key exchange, ssh-rsa, CBC ciphers, SHA-1/MD5 MACs) are disabled by default. An administrator may approve a per-device exception with a reason, approver and expiry of at most one year; it never applies to jump hosts or other devices, and expired exceptions refuse connections. DSA (ssh-dss) is not supported. Restore only trusted backups on a clean host with `restore.sh DATA_PATH KEY_PATH RELEASE_PATH` using the original release. Check authentication, encrypted credentials, artifacts and pending work before resuming operations.

@@ -1,7 +1,7 @@
 """Read-only device sessions. Only pass server-authorized inventory records."""
 
 import codecs
-from . import poll
+from . import legacy, poll
 from paramiko import SSHException
 import io
 import ipaddress
@@ -40,6 +40,8 @@ class Device:
     contexts: tuple[str, ...] = ()
     context_targets: dict[str, Endpoint] = field(default_factory=dict)
     monitor_polling: bool = False
+    # Approved, unexpired legacy algorithms for this target only (never the jump server).
+    legacy: tuple[str, ...] = ()
 
 
 _BASE = dict(
@@ -76,17 +78,6 @@ COMMANDS["PAN-OS"] = dict(
 )
 _PREP = {os: "terminal length 0" for os in ("IOS", "IOS-XE", "IOS-XR", "NX-OS")}
 _PREP.update({"ASA": "terminal pager 0", "PAN-OS": "set cli pager off"})
-_LEGACY = dict(
-    kex=[
-        "diffie-hellman-group1-sha1",
-        "diffie-hellman-group14-sha1",
-        "diffie-hellman-group-exchange-sha1",
-    ],
-    keys=["ssh-rsa", "ssh-dss"],
-    pubkeys=["ssh-rsa", "ssh-dss"],
-    ciphers=["3des-cbc", "aes128-cbc", "aes192-cbc", "aes256-cbc"],
-    macs=["hmac-md5", "hmac-md5-96", "hmac-sha1", "hmac-sha1-96"],
-)
 
 
 def resolve(host, cidrs):
@@ -145,8 +136,8 @@ def _check_endpoint(e):
         raise DriverError("CREDENTIAL")
 
 
-def _key(ssh, e):
-    for cls in (ssh.Ed25519Key, ssh.ECDSAKey, ssh.RSAKey):
+def _key(ssh, e, sha1_rsa=False):
+    for cls in (ssh.Ed25519Key, ssh.ECDSAKey, legacy.LegacyRSAKey if sha1_rsa else ssh.RSAKey):
         try:
             return cls.from_private_key(
                 io.StringIO(e.private_key), password=e.passphrase
@@ -156,10 +147,14 @@ def _key(ssh, e):
     raise DriverError("CREDENTIAL")
 
 
-def _connect(stack, e, addr, jump=None, role="TARGET"):
+def _connect(stack, e, addr, jump=None, role="TARGET", allowed=()):
     import paramiko as ssh
 
     _check_endpoint(e)
+    try:
+        transport, disabled = legacy.transport(allowed)
+    except ValueError:
+        raise DriverError("LEGACY_SSH_UNSUPPORTED") from None
     try:
         if jump is None:
             sock = socket.create_connection((addr, e.port), timeout=15)
@@ -168,7 +163,9 @@ def _connect(stack, e, addr, jump=None, role="TARGET"):
                 "direct-tcpip", (addr, e.port), ("127.0.0.1", 0), timeout=15
             )
         stack.callback(sock.close)
-        client = ssh.Transport(sock, disabled_algorithms=_LEGACY)
+        if transport is legacy.Transport:
+            transport = ssh.Transport
+        client = transport(sock, disabled_algorithms=disabled)
         stack.callback(client.close)
         client.auth_timeout = 20
         client.banner_timeout = 15
@@ -176,7 +173,7 @@ def _connect(stack, e, addr, jump=None, role="TARGET"):
         if client.get_remote_server_key().fingerprint != e.fingerprint:
             raise DriverError(role + "_HOST_KEY_MISMATCH")
         if e.private_key:
-            client.auth_publickey(e.username, _key(ssh, e))
+            client.auth_publickey(e.username, _key(ssh, e, "ssh-rsa" in allowed))
         else:
             client.auth_password(e.username, e.password, fallback=False)
         if not client.is_authenticated():
@@ -210,7 +207,7 @@ def _open(stack, device, cidrs):
         jump = _connect(
             stack, device.jump, resolve(device.jump.host, cidrs), role="JUMP"
         )
-    return _connect(stack, device.target, addr, jump)
+    return _connect(stack, device.target, addr, jump, allowed=device.legacy)
 
 
 def _clean(text):
@@ -399,7 +396,8 @@ class Driver:
                 ):
                     raise DriverError("CONTEXT_ACCOUNT_REQUIRED")
                 with Driver(
-                    Device(device.os, target, device.jump), self.cidrs
+                    Device(device.os, target, device.jump, legacy=device.legacy),
+                    self.cidrs,
                 ) as scoped:
                     scoped.remaining = self.remaining
                     scoped.deadline = min(scoped.deadline, self.deadline)

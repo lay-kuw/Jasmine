@@ -74,6 +74,9 @@ def connection(db, d, ping=False):
     )
     if ping:
         return drivers.Device(p["os"], drivers.Endpoint(p["host"], "", ""), jump)
+    exception = p.get("legacy_ssh")
+    if exception and exception["expires"] <= time.time():
+        raise drivers.DriverError("LEGACY_SSH_EXPIRED")
     return drivers.Device(
         p["os"],
         endpoint(db, p),
@@ -81,6 +84,32 @@ def connection(db, d, ping=False):
         tuple(p.get("contexts", [])),
         {k: endpoint(db, p, v) for k, v in p.get("context_credentials", {}).items()},
         monitor_polling=p.get("monitor_polling", False),
+        legacy=tuple(exception["algorithms"]) if exception else (),
+    )
+
+
+def legacy_ssh(value):
+    """Validate a per-device legacy SSH exception: algorithms, reason, approver, expiry."""
+    if value is None:
+        return None
+    invalid(isinstance(value, dict) and set(value) == {"algorithms", "reason", "approver", "expires"})
+    algorithms = value["algorithms"]
+    invalid(
+        isinstance(algorithms, list)
+        and algorithms
+        and len(algorithms) == len(set(algorithms))
+        and set(algorithms) <= set(drivers.legacy.SUPPORTED)
+    )
+    for key, limit in (("reason", 200), ("approver", 100)):
+        text = value[key]
+        invalid(isinstance(text, str) and 0 < len(text.strip()) <= limit and not re.search(r"[\x00-\x1f\x7f]", text))
+    expires = value["expires"]
+    invalid(type(expires) in (int, float) and time.time() < expires <= time.time() + 366 * 86400)
+    return dict(
+        algorithms=[a for a in drivers.legacy.SUPPORTED if a in algorithms],
+        reason=value["reason"].strip(),
+        approver=value["approver"].strip(),
+        expires=float(expires),
     )
 
 
@@ -107,7 +136,7 @@ def device(db, p, d=None):
     invalid(
         not set(p)
         - set(
-            "name host port os site group credential_id jump_id fingerprint ping_enabled ping_via_jump monitor_polling enabled contexts context_credentials tags notes model serial version".split()
+            "name host port os site group credential_id jump_id fingerprint ping_enabled ping_via_jump monitor_polling enabled contexts context_credentials tags notes model serial version legacy_ssh".split()
         )
     )
     data = (
@@ -134,6 +163,11 @@ def device(db, p, d=None):
     invalid(all(isinstance(data[k], bool) for k in ("enabled", "ping_enabled")))
     invalid(resource(db, "device-groups", data["group"]))
     names(data["contexts"])
+    if "legacy_ssh" in p:
+        # Re-validated on every change; an unchanged, expired exception may stay on record.
+        data["legacy_ssh"] = legacy_ssh(p["legacy_ssh"])
+    if not data.get("legacy_ssh"):
+        data.pop("legacy_ssh", None)
     invalid(
         isinstance(data["context_credentials"], dict)
         and set(data["context_credentials"]) <= set(data["contexts"])
@@ -157,6 +191,8 @@ def device(db, p, d=None):
 
 def device_view(d):
     data = d.data | d.state
+    if data.get("legacy_ssh"):
+        data["legacy_ssh_active"] = data["legacy_ssh"]["expires"] > time.time()
     data["monitor_mode"] = drivers.monitor_mode(
         data["os"], data.get("monitor_polling", False)
     )
@@ -267,7 +303,11 @@ def binding(d):
         "contexts",
         "context_credentials",
     )
-    return digest(json.dumps({k: d.data.get(k) for k in keys}, sort_keys=True))
+    values = {k: d.data.get(k) for k in keys}
+    if d.data.get("legacy_ssh"):
+        # Added only when present so that existing schedules keep their bindings.
+        values["legacy_ssh"] = d.data["legacy_ssh"]
+    return digest(json.dumps(values, sort_keys=True))
 
 
 def addresses(values):
