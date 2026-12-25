@@ -71,7 +71,7 @@ def run():
             ]
             cmd = next(
                 c["id"]
-                for c in client.get(prefix + "commands").json()["items"]
+                for c in client.get(prefix + "commands?page_size=300").json()["items"]
                 if c["name"] == "IOS/routing"
             )
             j = post(
@@ -316,6 +316,19 @@ def run():
             print(
                 "Two captures, redaction, replay, diff, ZIP, two WS streams, save/no-save, delete, logout OK"
             )
+
+
+
+def test_flow_in_subprocess():
+    # Needs its own process: environment variables and the DB engine are read at import time.
+    import subprocess, sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("JASMINE_")}
+    env["PYTHONPATH"] = str(root)
+    proc = subprocess.run([sys.executable, __file__], cwd=root, env=env, capture_output=True, text=True, timeout=600)
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-4000:]
 
 
 if __name__ == "__main__":

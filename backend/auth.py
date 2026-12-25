@@ -1,4 +1,4 @@
-import os, time, ssl, hmac, secrets, re
+import ipaddress, os, time, ssl, hmac, secrets, re
 from fastapi import HTTPException, Request
 from ldap3 import Server, Connection, Tls, BASE, SUBTREE
 from ldap3.utils.conv import escape_filter_chars
@@ -145,9 +145,20 @@ def session(db, req):
 
 
 def local_ok(req):
-    return req.client and req.client.host in os.getenv(
-        "JASMINE_ADMIN_IPS", "127.0.0.1,::1"
-    ).split(",")
+    """Emergency local login source check. Entries are IP addresses or CIDRs."""
+    if not req.client:
+        return False
+    try:
+        addr = ipaddress.ip_address(req.client.host)
+    except ValueError:
+        return req.client.host in os.getenv("JASMINE_ADMIN_IPS", "").split(",")
+    for entry in os.getenv("JASMINE_ADMIN_IPS", "127.0.0.1,::1").split(","):
+        try:
+            if addr in ipaddress.ip_network(entry.strip(), strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def me(row, u):

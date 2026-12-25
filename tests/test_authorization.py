@@ -80,3 +80,17 @@ def test_limits(tmp_path, monkeypatch):
             pass
         with slots("ping", "6", "two"):
             pass
+
+
+def test_admin_source_accepts_ips_and_cidrs(monkeypatch):
+    from types import SimpleNamespace
+    from backend.auth import local_ok
+
+    def req(host):
+        return SimpleNamespace(client=SimpleNamespace(host=host))
+
+    monkeypatch.setenv("JASMINE_ADMIN_IPS", "192.0.2.10,198.51.100.0/24")
+    assert local_ok(req("192.0.2.10")) and local_ok(req("198.51.100.77"))
+    assert not local_ok(req("192.0.2.11")) and not local_ok(req("2001:db8::1"))
+    monkeypatch.setenv("JASMINE_ADMIN_IPS", "testclient")
+    assert local_ok(req("testclient"))  # non-IP test client names keep working
