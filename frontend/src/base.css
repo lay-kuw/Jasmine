@@ -1,8 +1,8 @@
 @import "tailwindcss/theme";
 @import "tailwindcss/utilities";
 *{box-sizing:border-box}
-body{margin:0;--bg:#fff7fa;--card:white;--text:#422537;--dim:#806073;--line:#f3dce6;--accent:#ad295f;--soft:#ffe5ef;--spark:#dd4382;--hero:#ffd5e6;--ink:#57263f;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
-body.dark{color-scheme:dark;--bg:#171117;--card:#261c25;--text:#fff1f7;--dim:#d6adbf;--line:#493341;--accent:#ffabcf;--soft:#50283e;--spark:#ffbcdc;--hero:#692c50;--ink:#ffe1f0}
+body{margin:0;--bg:#fffafc;--card:white;--text:#47303c;--dim:#86697a;--line:#f6e6ed;--accent:#b04a75;--soft:#fcedf3;--spark:#e58fb1;--hero:#f9e1ec;--ink:#5a3547;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
+body.dark{color-scheme:dark;--bg:#171117;--card:#261c25;--text:#fff1f7;--dim:#d6adbf;--line:#493341;--accent:#f3b8d0;--soft:#4a2a3b;--spark:#f7c9dc;--hero:#5a3047;--ink:#ffe8f2}
 aside{position:fixed;inset:0 auto 0 0;background:linear-gradient(var(--card) 30%,var(--bg));border-right:1px solid var(--line);color:var(--dim);width:222px;display:flex;flex-direction:column;padding:24px 15px;overflow:auto;z-index:2}
 main{margin-left:222px}
 header,.row,.title,button,nav,.brand,label{display:flex;align-items:center;gap:10px}
@@ -15,7 +15,7 @@ button:hover{color:var(--accent);background:var(--soft)}
 button:disabled{opacity:.45;cursor:default}
 svg{width:18px;height:18px;flex:none}
 .brand{color:var(--ink);font-size:21px;letter-spacing:-.7px;font-weight:700;padding:0 8px 26px}
-.brand img{width:42px;height:42px;filter:drop-shadow(0 3px 3px #c1307026)}
+.brand img{width:42px;height:42px;filter:drop-shadow(0 2px 3px #c4588420)}
 aside button{background:none;border:none;justify-content:start;gap:14px;padding:12px 15px;margin-bottom:3px;font-weight:500}
 aside button:hover,aside button.active{background:var(--soft);color:var(--accent);font-weight:650;border-radius:18px}
 aside small{letter-spacing:1.7px;font-size:10px;font-weight:700;margin:19px 14px 10px;color:var(--dim)}
@@ -25,10 +25,10 @@ aside small{letter-spacing:1.7px;font-size:10px;font-weight:700;margin:19px 14px
 h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:16px}
 small,.dim{color:var(--dim);font-size:12px}
 .title{margin-bottom:20px}
-.primary{color:white;background:linear-gradient(120deg,#c43270,#af225c);border-radius:22px;border-color:transparent;box-shadow:0 3px 6px #c9387133}
+.primary{color:white;background:linear-gradient(120deg,#bd5c86,#b3507b);border-radius:22px;border-color:transparent;box-shadow:0 3px 6px #c4588426}
 .flat,header button{background:transparent;border:none;color:var(--accent);padding:6px;font-size:13px}
 header button{color:var(--dim)}
-.card,.hero{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 9px #ac275809;padding:20px;min-width:0;margin-bottom:18px}
+.card,.hero{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 9px #b04a7508;padding:20px;min-width:0;margin-bottom:18px}
 .hero{background:radial-gradient(ellipse at 80% 100%,var(--card),transparent 45%),linear-gradient(114deg,var(--soft),var(--hero));color:var(--ink);position:relative;overflow:hidden;padding:25px 30px;border:none}
 .hero>div{position:relative;width:49%}
 .hero strong{font-size:48px;line-height:1.45;letter-spacing:-2px}
@@ -56,7 +56,7 @@ tbody tr:hover{background:var(--bg)}
 input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
 dialog{border:none;background:var(--card);color:var(--text);padding:24px;width:min(740px,94vw);border-radius:16px}
 dialog::backdrop{background:#08172b80;backdrop-filter:blur(4px)}
-pre{background:#21151f;color:#ffd9eb;padding:18px;border-radius:10px;overflow:auto;max-height:55vh;min-height:150px}
+pre{background:#221a20;color:#fbe3ee;padding:18px;border-radius:10px;overflow:auto;max-height:55vh;min-height:150px}
 output{position:fixed;bottom:24px;right:24px;background:#19354b;color:white;padding:14px 24px;border-radius:12px;z-index:4}
 .mobile{display:none}
 @media(max-width:1100px){.grid{grid-template-columns:100%;gap:0}.metrics .card{padding:12px;gap:8px}.hero>div{width:59%}.map{right:-7%}}
@@ -89,7 +89,7 @@ dialog{max-height:90vh;overflow:auto}
 td button{display:inline-flex;margin-right:5px}
 .account{overflow-wrap:anywhere;flex-wrap:wrap}
 .account b{max-width:130px}
-.reader{height:50vh;overflow:auto;background:#21151f;color:#ffd9eb;padding:12px;font:13px/21px monospace;white-space:pre}
+.reader{height:50vh;overflow:auto;background:#221a20;color:#fbe3ee;padding:12px;font:13px/21px monospace;white-space:pre}
 .brand{white-space:nowrap;gap:6px}
 dialog h2{overflow-wrap:anywhere}
 .nav{display:flex;gap:6px;flex-wrap:wrap}

@@ -29,7 +29,7 @@ ask() {
 if [[ ! -e "$CONF/settings" ]]; then
     [[ ! -e "$VAR/postgres/PG_VERSION" ]] || fail '既存の設定・暗号鍵を復元してください'
     ask INSTALL_HOST '利用する FQDN または IPv4 > '
-    ask INSTALL_ADMIN_IPS '緊急管理者の接続元 IP（カンマ区切り）> '
+    ask INSTALL_ADMIN_IPS '緊急管理者の接続元 IP または CIDR（カンマ区切り）> '
     ask INSTALL_CIDRS '管理対象および踏み台の許可 CIDR（カンマ区切り、空欄は拒否）> '
     ask INSTALL_SERVERS 'LDAP / SMTP ホスト名（カンマ区切り、空欄は拒否）> '
     ask INSTALL_PORT 'Web の HTTPS ポート（空欄は 443）> '
@@ -42,7 +42,7 @@ for name in [host]+(names.split(',') if names else []):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}',name):
         sys.exit('FQDN または IPv4 が不正です')
 try:
-    for addr in ips.split(','):ipaddress.ip_address(addr)
+    for addr in ips.split(','):ipaddress.ip_network(addr,strict=False)
     for net in nets.split(',') if nets else []:ipaddress.ip_network(net)
 except ValueError as e:
     sys.exit(f'IP アドレスまたは CIDR が不正です: {e}')
