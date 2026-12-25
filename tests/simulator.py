@@ -10,13 +10,18 @@ prove that nothing outside the registered catalogue reached the device.
 It is a test double: it does not prove that a command exists on a given OS release.
 """
 
+import importlib.util
 import os
 import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.drivers import catalog  # noqa: E402
+# Load the catalogue file alone: a login shell on a plain host has no paramiko or backend deps.
+_spec = importlib.util.spec_from_file_location(
+    "jasmine_catalog", Path(__file__).resolve().parents[1] / "backend" / "drivers" / "catalog.py")
+catalog = importlib.util.module_from_spec(_spec)
+sys.modules["jasmine_catalog"] = catalog  # dataclasses resolve the module by name
+_spec.loader.exec_module(catalog)
 
 PAGE = 20
 XR_TIME = "Thu Dec 25 10:00:00.123 JST"
