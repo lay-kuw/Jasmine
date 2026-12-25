@@ -1,7 +1,7 @@
 """Read-only device sessions. Only pass server-authorized inventory records."""
 
 import codecs
-from . import legacy, poll
+from . import catalog, legacy, poll
 from paramiko import SSHException
 import io
 import ipaddress
@@ -44,40 +44,36 @@ class Device:
     legacy: tuple[str, ...] = ()
 
 
-_BASE = dict(
-    version="show version",
-    config="show running-config",
-    interfaces="show interfaces",
-    routing="show ip route",
-    logs="show logging",
-    cpu="show processes cpu",
-)
-COMMANDS = {os: _BASE.copy() for os in ("IOS", "IOS-XE", "IOS-XR", "NX-OS", "ASA")}
-COMMANDS["IOS-XR"]["routing"] = "show route"
-COMMANDS["ASA"].update(
-    routing="show route", interfaces="show interface", cpu="show cpu usage"
-)
-COMMANDS["NX-OS"].update(
-    interfaces="show interface",
-    logs="show logging logfile",
-    cpu="show system resources",
-)
-COMMANDS["FortiOS"] = dict(
-    version="get system status",
-    config="show full-configuration",
-    interfaces="get system interface",
-    routing="get router info routing-table all",
-    cpu="get system performance status",
-)
-COMMANDS["PAN-OS"] = dict(
-    version="show system info",
-    config="show config running",
-    interfaces="show interface all",
-    routing="show routing route",
-    cpu="show system resources",
-)
+COMMANDS = {
+    os: {code: spec.cli for code, spec in specs.items()}
+    for os, specs in catalog.SPECS.items()
+}
 _PREP = {os: "terminal length 0" for os in ("IOS", "IOS-XE", "IOS-XR", "NX-OS")}
 _PREP.update({"ASA": "terminal pager 0", "PAN-OS": "set cli pager off"})
+# The login lands in a global/system scope that cannot run per-VDOM or per-context commands.
+_NO_DEFAULT_CONTEXT = ("FortiOS", "ASA")
+
+
+def plan(device, codes, selected=()):
+    """Order of (context, code) steps for one device.
+
+    Every command runs once in the login context. Commands that support VRF, VDOM, context or
+    vsys scoping run again in each selected context. On a FortiOS device with VDOMs or an ASA
+    with contexts there is no usable default for those commands, so they run in the selected
+    contexts, or in every registered one when none is selected.
+    """
+    specs = catalog.SPECS[device.os]
+    codes = [c for c in codes if c in specs]
+    selected = tuple(selected)
+    split = device.os in _NO_DEFAULT_CONTEXT and device.contexts
+    if split and not selected:
+        selected = device.contexts
+    steps = [
+        (None, c) for c in codes if not (split and catalog.contextual(device.os, c))
+    ]
+    for ctx in selected:
+        steps += [(ctx, c) for c in codes if catalog.contextual(device.os, c)]
+    return steps
 
 
 def resolve(host, cidrs):
@@ -210,8 +206,15 @@ def _open(stack, device, cidrs):
     return _connect(stack, device.target, addr, jump, allowed=device.legacy)
 
 
+# CSI and OSC sequences, character set selection and two-byte escapes such as the keypad mode
+# switch "ESC =" that PAN-OS sends right before its first prompt.
+_ESCAPE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78DEHMc])"
+)
+
+
 def _clean(text):
-    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    text = _ESCAPE.sub("", text)
     return re.sub(
         r"[\x00-\x08\x0b-\x1f\x7f-\x9f]",
         "",
@@ -221,14 +224,17 @@ def _clean(text):
 
 _ERROR = re.compile(
     r"(?im)^[ \t]*(?:%[ \t]*(?:invalid|incomplete|ambiguous|error|authorization|permission|access denied|insufficient privileges)|"
-    r"command fail|command parse error|syntax error|invalid syntax|unknown command|permission denied|access denied|error:|"
+    r"%[ \t]*this command is not authorized|%[^\n]*\bdoes not exist|command fail|command parse error|syntax error|invalid syntax|"
+    r"unknown command|unknown action|server error|permission denied|access denied|error:|command authorization failed|"
     r"insufficient privileges|not authorized|authorization failed|invalid input detected)"
 )
 _PAGE = re.compile(
     r"(?i)(?:--[ \t]*more[ \t]*--|---\(more(?: \d+%)?\)---|<--- more --->)[ \t]*$"
 )
 # FortiOS prints "host # " and "host (vdom) # "; Cisco and PAN-OS omit the space.
+# FortiOS shows "$" instead of "#" to administrators without write access.
 _PROMPT = re.compile(r"[\w./:@~-]+(?:\s*\([\w./:@ -]+\))?\s?[>#]")
+_PROMPT_FORTI = re.compile(r"[\w./:@~-]+(?:\s*\([\w./:@ -]+\))?\s?[#$]")
 
 
 def monitor_mode(os, monitor_polling=False):
@@ -336,7 +342,8 @@ class Driver:
                     fail("DISCONNECTED")
                 continue
             last = tail.split("\n")[-1]
-            if last == self.prompt if self.prompt else _PROMPT.fullmatch(last):
+            pattern = _PROMPT_FORTI if self.device.os == "FortiOS" else _PROMPT
+            if last == self.prompt if self.prompt else pattern.fullmatch(last):
                 self.prompt = last
                 try:
                     text = _clean(data.decode("utf8"))
@@ -360,9 +367,20 @@ class Driver:
         except (OSError, EOFError, SSHException):
             self.disconnect()
             raise DriverError("DISCONNECTED") from None
+        except DriverError as exc:
+            # The prompt came back after a CLI error (feature not enabled, no privilege):
+            # the session is intact and the next registered command can still run.
+            if exc.code != "CLI_ERROR":
+                self.disconnect()
+            raise
         except BaseException:
             self.disconnect()
             raise
+
+    def _switch(self, cmd):
+        # Changing scope may change the prompt (ASA "fw/ctx1#"), so learn it again.
+        self.prompt = None
+        self._run(cmd, 20)
 
     def prepare_session(self):
         cmd = _PREP.get(self.device.os)
@@ -374,41 +392,66 @@ class Driver:
 
     def execute_registered(self, command_id, context=None, timeout=60, cancelled=None):
         device = self.device
-        cmd = COMMANDS[device.os].get(command_id)
-        if not cmd:
+        spec = catalog.SPECS[device.os].get(command_id)
+        if not spec:
             raise DriverError("UNREGISTERED")
         if not self.stack or time.monotonic() >= self.deadline:
             raise DriverError("INACTIVE")
         if cancelled and cancelled():
             raise DriverError("CANCELLED")
-        if context is not None:
-            if context not in device.contexts or not re.fullmatch(
-                r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,62}", context
+        cmd = spec.cli
+        split = device.os in _NO_DEFAULT_CONTEXT and device.contexts
+        if context is None:
+            if split and spec.scope == "context":
+                raise DriverError("CONTEXT_REQUIRED")
+            if split and device.os == "FortiOS" and spec.scope == "global":
+                cmd = "sudo global " + cmd
+            return self._run(cmd, timeout, cancelled)
+        if context not in device.contexts or not re.fullmatch(
+            r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,62}", context
+        ):
+            raise DriverError("CONTEXT")
+        if not catalog.contextual(device.os, command_id):
+            raise DriverError("CONTEXT_COMMAND_UNSUPPORTED")
+        if device.os in catalog.VRF_OS:
+            return self._run(spec.vrf.replace("{vrf}", context), timeout, cancelled)
+        target = device.context_targets.get(context)
+        if target:
+            # A separate read-only account already scoped to this context on the same device.
+            if (target.host, target.port, target.fingerprint) != (
+                device.target.host,
+                device.target.port,
+                device.target.fingerprint,
             ):
-                raise DriverError("CONTEXT")
-            if device.os in ("FortiOS", "PAN-OS", "ASA"):
-                # A separate read-only account must already be scoped to this context.
-                target = device.context_targets.get(context)
-                if not target or (target.host, target.port, target.fingerprint) != (
-                    device.target.host,
-                    device.target.port,
-                    device.target.fingerprint,
-                ):
-                    raise DriverError("CONTEXT_ACCOUNT_REQUIRED")
-                with Driver(
-                    Device(device.os, target, device.jump, legacy=device.legacy),
-                    self.cidrs,
-                ) as scoped:
-                    scoped.remaining = self.remaining
-                    scoped.deadline = min(scoped.deadline, self.deadline)
-                    try:
-                        return scoped._run(cmd, timeout, cancelled)
-                    finally:
-                        self.remaining = scoped.remaining
-            if command_id != "routing":
-                raise DriverError("CONTEXT_COMMAND_UNSUPPORTED")
-            cmd += " vrf " + context
-        return self._run(cmd, timeout, cancelled)
+                raise DriverError("CONTEXT_ACCOUNT_REQUIRED")
+            with Driver(
+                Device(device.os, target, device.jump, legacy=device.legacy),
+                self.cidrs,
+            ) as scoped:
+                scoped.remaining = self.remaining
+                scoped.deadline = min(scoped.deadline, self.deadline)
+                try:
+                    return scoped._run(cmd, timeout, cancelled)
+                finally:
+                    self.remaining = scoped.remaining
+        if device.os == "FortiOS":
+            # FortiOS 7.0+: run one command in a VDOM without entering "config vdom".
+            return self._run("sudo " + context + " " + cmd, timeout, cancelled)
+        enter, leave = {
+            "PAN-OS": (
+                "set system setting target-vsys " + context,
+                "set system setting target-vsys none",
+            ),
+            "ASA": ("changeto context " + context, "changeto system"),
+        }[device.os]
+        self._switch(enter)
+        try:
+            if device.os == "ASA":
+                self.prepare_session()
+            return self._run(cmd, timeout, cancelled)
+        finally:
+            if self.stack:
+                self._switch(leave)
 
     def _poll(self, stop, end):
         window = poll.Window(self.device.os)

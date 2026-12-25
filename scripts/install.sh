@@ -32,6 +32,9 @@ if [[ ! -e "$CONF/settings" ]]; then
     ask INSTALL_ADMIN_IPS '緊急管理者の接続元 IP（カンマ区切り）> '
     ask INSTALL_CIDRS '管理対象および踏み台の許可 CIDR（カンマ区切り、空欄は拒否）> '
     ask INSTALL_SERVERS 'LDAP / SMTP ホスト名（カンマ区切り、空欄は拒否）> '
+    ask INSTALL_PORT 'Web の HTTPS ポート（空欄は 443）> '
+    INSTALL_PORT=${INSTALL_PORT:-443}
+    valid_port "$INSTALL_PORT" || fail 'ポートは 1〜65535 で指定してください'
     python3 - "$INSTALL_HOST" "$INSTALL_ADMIN_IPS" "$INSTALL_CIDRS" "$INSTALL_SERVERS" <<'PY'
 import sys,ipaddress,re
 host,ips,nets,names=sys.argv[1:]
@@ -79,6 +82,7 @@ if [[ ! -e "$CONF/settings" ]]; then
         echo "JASMINE_ADMIN_IPS=$INSTALL_ADMIN_IPS"
         echo "JASMINE_CIDRS=$INSTALL_CIDRS"
         echo "JASMINE_SERVERS=$INSTALL_SERVERS"
+        echo "JASMINE_PORT=$INSTALL_PORT"
         echo "DB_PASS=$(openssl rand -hex 32)"
         echo "PG_ADMIN_PASS=$(openssl rand -hex 32)"
         echo "REDIS_PASS=$(openssl rand -hex 32)"
@@ -106,7 +110,7 @@ chmod 0644 "$CONF/trust/ca.pem"
 if [[ "$mode" == offline ]]; then load_release "$bundle"; else build_release; fi
 for f in compose.yaml jasmine.service; do install -m 0644 "$ROOT/deploy/$f" "$APP/deploy/"; done
 install -m 0755 "$ROOT/deploy/init-db.sh" "$APP/deploy/"
-for f in common verify backup restore; do install -m 0700 "$ROOT/scripts/$f.sh" "$APP/scripts/"; done
+for f in common verify backup restore port; do install -m 0700 "$ROOT/scripts/$f.sh" "$APP/scripts/"; done
 dc config --quiet
 dc run --rm --no-deps -T api python - <<'PYTHON'
 import os, socket, tempfile
@@ -155,4 +159,4 @@ systemctl daemon-reload
 systemctl enable --now jasmine.service
 "$APP/scripts/verify.sh" </dev/null
 echo
-echo "導入が完了しました。ブラウザで https://$host/ を開き、緊急管理者 admin でログインしてください。"
+echo "導入が完了しました。ブラウザで $(web_url) を開き、緊急管理者 admin でログインしてください。"

@@ -63,6 +63,14 @@ export function Devices({capture,admin,edit,go}:Go&{capture:boolean,admin:boolea
  {plan&&<Plan group={group} targets={group?rows.filter(r=>r.enabled&&r.group===group):targets} close={()=>show(false)} go={go}/>}
  {capture&&<Jobs/>}</>
 }
+// Catalogue order of technology categories; anything unknown (older rows) goes last.
+const ORDER=['system','hardware','interfaces','l2','routing','bgp','ospf','eigrp','isis','bfd','redundancy','multicast','mpls','vpn','security','services','logs','support']
+export function categories(rows:Row[]):[string,Row[]][]{
+ const groups=new Map<string,Row[]>()
+ for(const c of rows){const k=c.category||'other';groups.set(k,[...(groups.get(k)||[]),c])}
+ const rank=(k:string)=>ORDER.includes(k)?ORDER.indexOf(k):ORDER.length
+ return [...groups.entries()].sort((a,b)=>rank(a[0])-rank(b[0]))
+}
 function Plan({targets,close,go,group}:Go&{targets:Row[],close:()=>void,group:string}){
  const commands=useRows('commands'),profiles=useRows('command-profiles')
  const [notify,to]=useState(''),[mode,selectMode]=useState(''),[when,selectWhen]=useState('always')
@@ -80,7 +88,7 @@ function Plan({targets,close,go,group}:Go&{targets:Row[],close:()=>void,group:st
  for(const d of targets){
  const scoped=contexts[d.id]
  if(scoped.some((name:string)=>!d.contexts?.includes(name)))return alert(d.name+' · '+t('登録したコンテキストを指定してください','Choose a registered context'))
- if(scoped.length&&!['FortiOS','PAN-OS','ASA'].includes(d.os)&&chosen.some(c=>c.os===d.os&&c.code!=='routing'))return alert(d.name+' · '+t('VRF 指定時は経路コマンドのみ選択できます','Select only routing commands for a VRF'))
+ if(scoped.length&&!chosen.some(c=>c.os===d.os&&c.contextual))return alert(d.name+' · '+t('コンテキストに対応したコマンド（'+context(d.os)+' 印）を選択してください','Select at least one command marked '+context(d.os)))
  }
  const names=targets.map((d,i)=>d.name+' '+contexts[d.id].join(', ')+'\n'+plan[i].join(' · ')).join('\n')
  if(confirm((group?t('実行時のグループ全機器','All devices in group at runtime')+' · '+group+'\n':'')+targets.length+t(' 台',' hosts')+(schedule?' / '+(cron||interval+' s'):'')+'\n'+names+'\n'+notify+' '+recipients(options.rows,groups)+' '+(notify||groups.length?when+' '+mode:'')))run(async()=>{
@@ -90,10 +98,15 @@ function Plan({targets,close,go,group}:Go&{targets:Row[],close:()=>void,group:st
  }
  return <Modal title={t('取得設定','Capture plan')} close={close}><ErrorBox error={commands.error||profiles.error}/>{problem}
  {group&&<p className="notice">{group} · {t('実行時点でグループ内の有効機器すべてを対象にします。コンテキストは既定です。','All enabled group devices at runtime. Default context only.')}</p>}
- {!group&&<small>{t('登録済みのコンテキストを選択。Cisco VRF は経路コマンドのみ。','Select registered contexts. Cisco VRFs support routing commands only.')}</small>}
+ {!group&&<small>{t('全コマンドを既定のコンテキストで実行し、印の付いたコマンドは選択したコンテキストごとにも実行します。FortiOS（VDOM 有効）と ASA（マルチコンテキスト）では、印付きコマンドを選択した（未選択なら登録済みの全）コンテキストで実行します。','Every command runs in the default context; marked commands also run in each selected context. On FortiOS with VDOMs and multi-context ASA, marked commands run in the selected contexts, or in all registered ones when none is selected.')}</small>}
  {targets.map(d=><label className="scope" key={d.id}>{d.name} · {context(d.os)}<span>{!group&&d.contexts?.length?d.contexts.map((x:string)=><label key={x}><input type="checkbox" checked={contexts[d.id].includes(x)} onChange={e=>scope({...scopes,[d.id]:(e.target.checked?[...contexts[d.id],x]:contexts[d.id].filter((v:string)=>v!==x)).join(',')})}/>{x}</label>):t('既定','Default')}</span></label>)}
  <hr/><div className="row wrap">{['Basic','Full Status',...profiles.rows.map(p=>p.name)].map((n,i)=><button key={i} onClick={()=>set(i>1?profiles.rows[i-2].command_ids:latest.filter(c=>i===0?c.code==='version':!c.sensitive).map(c=>c.id))}>{n}</button>)}</div>
- {available.map(c=><label key={c.id} className="item"><input type="checkbox" checked={cmd.includes(c.id)} onChange={e=>set(e.target.checked?[...cmd.filter(id=>!available.some(x=>x.id===id&&x.code===c.code&&x.os===c.os)),c.id]:cmd.filter(x=>x!==c.id))}/>{c.os} · {c.command} <small>v{c.version}</small></label>)}
+ {categories(available).map(([key,rows])=>{
+ const newest=rows.filter(c=>latest.includes(c)),all=newest.every(c=>cmd.includes(c.id))
+ return <details key={key} className="item command-group"><summary>{t(rows[0].category_ja||key,rows[0].category_en||key)} <small>{rows.filter(c=>cmd.includes(c.id)).length}/{newest.length}</small></summary>
+ <button type="button" onClick={()=>set(all?cmd.filter(id=>!newest.some(c=>c.id===id)):[...cmd.filter(id=>!rows.some(c=>c.id===id)),...newest.map(c=>c.id)])}>{all?t('この分類を解除','Clear category'):t('この分類をすべて選択','Select category')}</button>
+ {rows.map(c=><label key={c.id} className="row"><input type="checkbox" checked={cmd.includes(c.id)} onChange={e=>set(e.target.checked?[...cmd.filter(id=>!available.some(x=>x.id===id&&x.code===c.code&&x.os===c.os)),c.id]:cmd.filter(x=>x!==c.id))}/>{c.os} · {t(c.title_ja||c.code,c.title_en||c.code)} <code>{c.command}</code> <small>v{c.version}</small>{c.contextual&&<span className="tag">{context(c.os)}</span>}</label>)}
+ </details>})}
  {plan.some(p=>!p.length)&&<div className="notice">{t('各 OS でコマンドを選択してください','Select commands for every platform')}</div>}
  <GroupPicker options={options} groups={groups} change={change}/><div className="row wrap"><input type="email" multiple value={notify} placeholder={t('通知先（任意）','Notify (optional)')} onChange={e=>to(e.target.value)}/>{(notify||groups.length>0)&&<><select value={when} onChange={e=>selectWhen(e.target.value)}>{['always','success','failure'].map((v,i)=><option key={v} value={v}>{t(['常に','成功時','失敗時'][i],v)}</option>)}</select><select value={mode} onChange={e=>selectMode(e.target.value)}>{['','split','url','summary','cancel'].map((v,i)=><option key={v} value={v}>{t(['超過時に確認','分割','URL','概要のみ','キャンセル'][i],v||'Ask if oversized')}</option>)}</select></>}</div>
  <div className="row wrap dialog-actions">{!group&&<button className="primary" disabled={busy||!plan.length||plan.some(p=>!p.length)} onClick={()=>submit(false)}>{t('今すぐ取得','Run now')}</button>}

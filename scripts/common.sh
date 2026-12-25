@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-unset DB_PASS REDIS_PASS PG_ADMIN_PASS HOSTNAME_JASMINE JASMINE_ADMIN_IPS JASMINE_CIDRS JASMINE_SERVERS COMPOSE_PROJECT_NAME COMPOSE_FILE
+unset DB_PASS REDIS_PASS PG_ADMIN_PASS HOSTNAME_JASMINE JASMINE_PORT JASMINE_ADMIN_IPS JASMINE_CIDRS JASMINE_SERVERS COMPOSE_PROJECT_NAME COMPOSE_FILE
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 CONF=/etc/jasmine
 VAR=/var/lib/jasmine
@@ -9,6 +9,15 @@ APP=/opt/jasmine
 IMAGES=(jasmine-api:local jasmine-web:local postgres:16-bookworm redis:7.4-alpine)
 fail() { echo "$*" >&2; exit 1; }
 root_only() { (( EUID == 0 )) || fail "sudo が必要です"; }
+# Web URL from the settings file; the port is omitted when it is the default 443.
+web_url() {
+    local host port
+    host=$(sed -n 's/^HOSTNAME_JASMINE=//p' "$CONF/settings")
+    port=$(sed -n 's/^JASMINE_PORT=//p' "$CONF/settings")
+    port=${port:-443}
+    if [[ $port == 443 ]]; then echo "https://$host/"; else echo "https://$host:$port/"; fi
+}
+valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( $1 >= 1 && $1 <= 65535 )); }
 dc() { docker compose -f "$APP/deploy/compose.yaml" --env-file "$CONF/settings" "$@"; }
 build_release() {
     docker build -t jasmine-api:local -f "$ROOT/deploy/api.Dockerfile" "$ROOT"

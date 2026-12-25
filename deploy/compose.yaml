@@ -22,7 +22,7 @@ x-app: &app
     REDIS_URL: redis://:${REDIS_PASS:?}@redis:6379/0
     JASMINE_KEY: /secrets/key
     JASMINE_DATA: /data
-    JASMINE_ORIGIN: https://${HOSTNAME_JASMINE:?}
+    JASMINE_ORIGIN: https://${HOSTNAME_JASMINE:?}:${JASMINE_PORT:-443}
     JASMINE_CIDRS: ${JASMINE_CIDRS:-}
     JASMINE_SERVERS: ${JASMINE_SERVERS:-}
     JASMINE_ADMIN_IPS: ${JASMINE_ADMIN_IPS:?}
@@ -108,7 +108,8 @@ services:
   nginx:
     <<: *harden
     image: jasmine-web:local
-    ports: ["443:8443"]
+    # JASMINE_PORT in /etc/jasmine/settings (default 443); change it with scripts/port.sh.
+    ports: ["${JASMINE_PORT:-443}:8443"]
     read_only: true
     cap_drop: [ALL]
     tmpfs: ["/tmp:mode=1777,nosuid,nodev"]

@@ -419,11 +419,13 @@ def plan(db, u, p):
         invalid(set(scopes) <= set(d.data["contexts"]))
         wanted = [c for c in cmds if c["os"] == d.data["os"]]
         invalid(wanted)
-        if scopes:
-            if d.data["os"] in ("FortiOS", "PAN-OS", "ASA"):
-                invalid(all(d.data["context_credentials"].get(k) for k in scopes))
-            else:
-                invalid(all(c["code"] == "routing" for c in wanted))
+        # Every selected context must receive at least one context-aware command.
+        steps = drivers.plan(
+            drivers.Device(d.data["os"], None, contexts=tuple(d.data["contexts"])),
+            [c["code"] for c in wanted],
+            scopes,
+        )
+        invalid(steps and all(any(s[0] == k for s in steps) for k in scopes))
     require(services.capacity(LOG)["level"] != "BLOCKED", 409, "STORAGE_FULL")
     return p | dict(
         commands=cmds,

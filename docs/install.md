@@ -2,18 +2,18 @@
 
 ## 初回導入
 
-Ubuntu Server 24.04 LTS 専用ホストを想定。8 vCPU、16 GB RAM、OS 100 GB、ログ 1 TB が設計上の初期案。空き TCP 443、Python 3、OpenSSL、curl、systemd、Docker Engine と Compose v2 を使用。Docker が未導入の場合、オンライン導入では Ubuntu の Docker パッケージを apt で導入する。専用ホストの UID/GID 16001 を他の用途に割り当てない。
+Ubuntu Server 24.04 LTS 専用ホストを想定。8 vCPU、16 GB RAM、OS 100 GB、ログ 1 TB が設計上の初期案。空き TCP ポート 1 つ（既定 443）、Python 3、OpenSSL、curl、systemd、Docker Engine と Compose v2 を使用。Docker が未導入の場合、オンライン導入では Ubuntu の Docker パッケージを apt で導入する。専用ホストの UID/GID 16001 を他の用途に割り当てない。
 
-1. 承認済みのソースを `git clone` などで取得し、リポジトリのルートで `sudo ./scripts/install.sh` を実行する。質問は最初にまとめて行い、その後はビルドから起動確認まで自動で進む。サービスは OS 起動時に自動起動する。無人導入では `INSTALL_HOST` `INSTALL_ADMIN_IPS` `INSTALL_CIDRS` `INSTALL_SERVERS` `INSTALL_ADMIN_PASSWORD` を環境変数で指定し `sudo -E` で実行する。
-2. 利用する FQDN または IPv4、緊急管理者の送信元 IP、管理する機器・踏み台の CIDR、LDAP/SMTP 接続先ホスト名を入力。複数は空白なしのカンマ区切り。許可するネットワークは必要最小限にする。緊急管理者の接続元は nginx から見える IP を使用する。
-3. 緊急管理者 `admin` のパスワードを16文字以上で設定。固定パスワードはない。`https://指定したホスト名/` を開く。
+1. 承認済みのソースを `git clone` などで取得し、リポジトリのルートで `sudo ./scripts/install.sh` を実行する。質問は最初にまとめて行い、その後はビルドから起動確認まで自動で進む。サービスは OS 起動時に自動起動する。無人導入では `INSTALL_HOST` `INSTALL_ADMIN_IPS` `INSTALL_CIDRS` `INSTALL_SERVERS` `INSTALL_PORT` `INSTALL_ADMIN_PASSWORD` を環境変数で指定し `sudo -E` で実行する。
+2. 利用する FQDN または IPv4、緊急管理者の送信元 IP、管理する機器・踏み台の CIDR、LDAP/SMTP 接続先ホスト名、Web の HTTPS ポート（空欄は 443）を入力。複数は空白なしのカンマ区切り。許可するネットワークは必要最小限にする。緊急管理者の接続元は nginx から見える IP を使用する。
+3. 緊急管理者 `admin` のパスワードを16文字以上で設定。固定パスワードはない。`https://指定したホスト名/`（443 以外は `https://指定したホスト名:ポート/`）を開く。
 4. `sudo /opt/jasmine/scripts/verify.sh` で HTTPS、DB、Redis、各サービスを確認。`sudo systemctl status jasmine`、`sudo journalctl -u jasmine` で起動状態を確認。個別ログは `sudo docker compose -f /opt/jasmine/deploy/compose.yaml --env-file /etc/jasmine/settings logs --tail 100` を使用する。`docker compose config` の通常出力は秘密情報を含むため共有しない。
 
 ## 証明書・接続制限
 
 初回導入前に `/etc/jasmine/tls/fullchain.pem`（サーバー証明書から中間 CA の順）と `/etc/jasmine/tls/server.key`（パスフレーズなし PEM）を用意する。未指定時は試験用の自己署名証明書を生成する。有効期間は30日。運用前に内部 CA 署名済みの証明書へ交換し、クライアントに CA を配布する。証明書の SAN とアクセス URL は一致させる。LDAP / SMTP の内部 CA は `/etc/jasmine/trust/ca.pem` に PEM で配置。交換時は TLS ファイルを所有者 16001:16001、0400、CA 証明書を 0644 にして `sudo systemctl restart jasmine`。
 
-公開ポートは nginx の HTTPS 443 のみ。API は nginx と共有する Unix ソケットで待ち受ける。管理端末からのアクセス、機器 CIDR、踏み台、内部 DNS・NTP・LDAP・SMTP 宛のみを許可するようネットワーク側でも制限する。Docker 公開ポートへの制限は適用後に必ず別端末から確認する。Compose のネットワーク分離だけでは外向き通信を制限できない。`/etc/jasmine/settings` は root 限定。`DB_PASS`、`REDIS_PASS`、`PG_ADMIN_PASS` は既存 DB との整合性を保つ。`/etc/jasmine/key` は設定情報の暗号鍵。再生成すると保存済み資格情報を復号できなくなる。
+公開ポートは nginx の HTTPS 1 つのみ（既定 443、`/etc/jasmine/settings` の `JASMINE_PORT`）。導入後の変更は `sudo /opt/jasmine/scripts/port.sh <ポート>` を使う。設定の書き換え、使用中ポートの確認、再起動、疎通確認を行い、Origin 検証も新しいポートに合わせる。ファイアウォールやロードバランサーの許可は管理者が合わせて変更する。API は nginx と共有する Unix ソケットで待ち受ける。管理端末からのアクセス、機器 CIDR、踏み台、内部 DNS・NTP・LDAP・SMTP 宛のみを許可するようネットワーク側でも制限する。Docker 公開ポートへの制限は適用後に必ず別端末から確認する。Compose のネットワーク分離だけでは外向き通信を制限できない。`/etc/jasmine/settings` は root 限定。`DB_PASS`、`REDIS_PASS`、`PG_ADMIN_PASS` は既存 DB との整合性を保つ。`/etc/jasmine/key` は設定情報の暗号鍵。再生成すると保存済み資格情報を復号できなくなる。
 
 ## 閉域配布
 
@@ -55,13 +55,15 @@ sudo ./scripts/restore.sh /mnt/data/backup01 /mnt/keys/backup01 "$PWD"
 
 SSH ホスト鍵は別経路で確認した `SHA256:...` 指紋を機器と踏み台に個別登録する。未登録、不一致、未対応方式は拒否。踏み台 Ping は Linux の固定 `/usr/bin/ping` の実行が許可される場合のみ有効にする。資格情報には読み取り専用の機器側 AAA を適用する。
 
-| OS | コンテキスト | Termon 候補 | 実機検証 |
-|---|---|---|---|
-| IOS / IOS-XE | VRF 指定の経路表 | STREAM | 未実施 |
-| IOS-XR / NX-OS | VRF 指定の経路表 | 未対応 | 未実施 |
-| ASA | Context 専用アカウント | 未対応 | 未実施 |
-| FortiOS | VDOM 専用アカウント | 未対応 | 未実施 |
-| PAN-OS | VSYS 専用アカウント | 未対応 | 未実施 |
+| OS | コンテキスト | 切替方法 | Termon 候補 | 実機検証 |
+|---|---|---|---|---|
+| IOS / IOS-XE | VRF | VRF 指定の構文（`show ip route vrf X` など） | STREAM | 未実施 |
+| IOS-XR / NX-OS | VRF | VRF 指定の構文（`show bgp vrf X summary` など） | 未対応 | 未実施 |
+| ASA | セキュリティコンテキスト | `changeto context X` → 実行 → `changeto system`。または Context 専用アカウント | 未対応 | 未実施 |
+| FortiOS | VDOM | `sudo X <コマンド>`、全体は `sudo global`（7.0 以降）。または VDOM 専用アカウント | 未対応 | 未実施 |
+| PAN-OS | vsys | `set system setting target-vsys X` → 実行 → `none` に戻す。または vsys 専用アカウント | 未対応 | 未実施 |
+
+コマンドと各 OS の実行文字列は [登録コマンド一覧](commands.md) を参照。
 
 ### 旧式 SSH の例外
 
@@ -74,13 +76,13 @@ SSH ホスト鍵は別経路で確認した `SHA256:...` 指紋を機器と踏�
 | 暗号 | aes128-cbc、aes192-cbc、aes256-cbc、3des-cbc |
 | MAC | hmac-sha1、hmac-sha1-96、hmac-md5、hmac-md5-96 |
 
-各コンテキストには、対象だけを閲覧可能なアカウントを管理者が割り当てる。実機の OS 版、権限、ページング、コマンド実行結果を承認環境で照合し、運用前に検証記録を残す。設定モードへの遷移や自由入力 CLI は提供しない。
+コンテキストは機器の編集画面で名前を登録する（VRF 名、VDOM 名、コンテキスト名、vsys 名）。既定では機器の資格情報のまま上表の方法で切り替えるため、そのアカウントに切替コマンドの実行権限が必要。権限を分けたい場合や `sudo` のない旧 FortiOS では、コンテキストごとに対象だけを閲覧できるアカウントを割り当てる（同じ機器・同じホスト鍵に限る）。全コマンドを既定のコンテキストで 1 回実行し、コンテキスト対応のコマンドは選択したコンテキストごとにも実行する。FortiOS（VDOM 有効）と ASA（マルチコンテキスト）では既定のコンテキストでは実行できないため、選択した（未選択なら登録済みの全）コンテキストで実行する。機能未設定などの CLI エラーは記録して次のコマンドへ進む。実機の OS 版、権限、ページング、コマンド実行結果を承認環境で照合し、運用前に検証記録を残す。設定モードへの遷移や自由入力 CLI は提供しない。
 
 ## Installation and recovery
 
-Use a dedicated Ubuntu Server 24.04 host with TCP 443 available. Reserve UID/GID 16001. Provision an internal CA certificate chain and key in `/etc/jasmine/tls` as `fullchain.pem` and `server.key`. Without these files, installation creates a 30-day test certificate. Use the internal CA bundle at `/etc/jasmine/trust/ca.pem` for LDAP and SMTP.
+Use a dedicated Ubuntu Server 24.04 host with one free TCP port for HTTPS (443 by default; change it later with `scripts/port.sh PORT`). Reserve UID/GID 16001. Provision an internal CA certificate chain and key in `/etc/jasmine/tls` as `fullchain.pem` and `server.key`. Without these files, installation creates a 30-day test certificate. Use the internal CA bundle at `/etc/jasmine/trust/ca.pem` for LDAP and SMTP.
 
-Run `sudo ./scripts/install.sh` in a verified checkout (for example a `git clone`). All questions are asked up front; set `INSTALL_HOST`, `INSTALL_ADMIN_IPS`, `INSTALL_CIDRS`, `INSTALL_SERVERS` and `INSTALL_ADMIN_PASSWORD` with `sudo -E` for unattended installation. Enter the FQDN or IPv4 address, emergency access source IPs, approved target and jump CIDRs, LDAP/SMTP host names and a unique admin password of at least 16 characters. Separate lists with commas. Restrict network access outside Docker as well. Check `sudo /opt/jasmine/scripts/verify.sh`. The systemd unit is `jasmine.service`.
+Run `sudo ./scripts/install.sh` in a verified checkout (for example a `git clone`). All questions are asked up front; set `INSTALL_HOST`, `INSTALL_ADMIN_IPS`, `INSTALL_CIDRS`, `INSTALL_SERVERS`, `INSTALL_PORT` and `INSTALL_ADMIN_PASSWORD` with `sudo -E` for unattended installation. Enter the FQDN or IPv4 address, emergency access source IPs, approved target and jump CIDRs, LDAP/SMTP host names and a unique admin password of at least 16 characters. Separate lists with commas. Restrict network access outside Docker as well. Check `sudo /opt/jasmine/scripts/verify.sh`. The systemd unit is `jasmine.service`.
 
 For isolated deployments, build a matching release using `scripts/export.sh`. Supply the approved Ubuntu package set if Docker and Compose v2 are absent. Sign SHA256SUMS with OpenSSL dgst -sha256, save SHA256SUMS.sig, and provision the verified public key separately as /etc/jasmine-release.pub. Run the OpenSSL signature verification and SHA256 checks shown above before executing any scripts on the media. Review collected notices in licenses/ and verify redistribution obligations. Use `sudo ./scripts/install.sh --offline "$PWD"`. Preserve each image archive and its ID list. Keep backups and secrets out of release media.
 

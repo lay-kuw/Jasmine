@@ -24,7 +24,7 @@ docker run --rm --network none --entrypoint cat jasmine-web:local /opt/ui.cdx.js
 docker run --rm --network none jasmine-api:local python -m pip inspect > "$out/inventory/python.json"
 if [[ -n ${2:-} ]]; then cp "$2"/*.deb "$out/deb/"; fi
 cp "$ROOT/deploy/"{compose.yaml,init-db.sh,jasmine.service} "$out/deploy/"
-cp "$ROOT/scripts/"{install,upgrade,backup,restore,common,verify,check-release}.sh "$out/scripts/"
+cp "$ROOT/scripts/"{install,upgrade,backup,restore,common,verify,port,check-release}.sh "$out/scripts/"
 cp "$ROOT/docs/install.md" "$out/docs/"
 (cd "$out" && find deploy scripts docs deb inventory licenses images.tar images.lock -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 echo "$out/SHA256SUMS を署名し、安全な経路で配布してください"

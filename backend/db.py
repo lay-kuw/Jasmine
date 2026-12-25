@@ -1,4 +1,4 @@
-import os, time, uuid, hashlib, json
+import os, re, time, uuid, hashlib, json
 from pathlib import Path
 from sqlalchemy import (
     Column,
@@ -19,7 +19,8 @@ ROOT = Path(os.getenv("JASMINE_DATA", ".runtime")).resolve()
 ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
 LOG = ROOT / "artifacts"
 LOG.mkdir(exist_ok=True, mode=0o700)
-ORIGIN = os.getenv("JASMINE_ORIGIN", "https://localhost").rstrip("/")
+# Browsers omit the default port in the Origin header.
+ORIGIN = re.sub(r":443$", "", os.getenv("JASMINE_ORIGIN", "https://localhost").rstrip("/"))
 KEY = Path(os.getenv("JASMINE_KEY", ROOT / "key"))
 engine = create_engine(
     os.getenv("DATABASE_URL", "sqlite:///" + str(ROOT / "hub.db")),
@@ -168,7 +169,7 @@ def resource(db, kind, name):
 
 
 def init(password=None):
-    from .drivers import COMMANDS
+    from .drivers import COMMANDS, catalog
 
     if not KEY.exists():
         with os.fdopen(
@@ -198,13 +199,19 @@ def init(password=None):
                         Resource(
                             kind="commands",
                             name=name,
+                            # Existing rows are never rewritten: versions stay immutable.
                             data=dict(
                                 os=platform,
                                 code=code,
                                 command=cli,
                                 version=1,
-                                approved=code != "config",
-                                sensitive=code == "config",
+                                approved=catalog.INFO[code]["approved"],
+                                sensitive=catalog.INFO[code]["sensitive"],
+                            )
+                            | (
+                                {"timeout": catalog.INFO[code]["timeout"]}
+                                if catalog.INFO[code]["timeout"]
+                                else {}
                             ),
                         )
                     )

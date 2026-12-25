@@ -21,16 +21,17 @@ function App(){
  const {data:me,isLoading}=useQuery<Me|null>({queryKey:['me'],queryFn:()=>api('auth/me').catch(()=>null),refetchInterval:60000})
  useEffect(()=>{
  if(!me?.id)return
- let last=0
+ let last=0,timer=0
+ // Deferred so that the click on "Sign out" does not race the logout request.
  const activity=(e:Event)=>{
  const now=Date.now()
  if(!e.isTrusted||document.hidden||now-last<60000)return
  last=now
- api('auth/activity',{}).catch(()=>{})
+ timer=window.setTimeout(()=>api('auth/activity',{}).catch(()=>{}),1000)
  }
  const events=['pointerdown','keydown','wheel','touchstart']
  events.forEach(name=>window.addEventListener(name,activity,{passive:true}))
- return()=>events.forEach(name=>window.removeEventListener(name,activity))
+ return()=>{window.clearTimeout(timer);events.forEach(name=>window.removeEventListener(name,activity))}
  },[me?.id])
  useEffect(()=>{const out=(event:Event)=>{if(query.getQueryData(['me']))setExpired(event instanceof CustomEvent&&event.detail==='expired');query.setQueryData(['me'],null);go(0);show(false)};window.addEventListener('signedout',out);return()=>window.removeEventListener('signedout',out)},[])
  useEffect(()=>{document.body.classList.toggle('dark',dark);document.documentElement.lang=i18n.language;localStorage.dark=dark?'1':'0';localStorage.lang=i18n.language},[dark,i18n.language])

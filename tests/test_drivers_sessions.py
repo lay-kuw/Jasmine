@@ -85,11 +85,13 @@ def test_scoped_account(channel, platform):
     channel.recv.side_effect = [b"r#"] * (2 * (1 + int(platform in d._PREP))) + [
         b"good\nr#"
     ]
+    # PAN-OS routing is global (virtual routers are not per vsys); policies are per vsys.
+    code = "security_policy" if platform == "PAN-OS" else "routing"
     with d.Driver(dev, NET) as drv:
-        assert drv.execute_registered("routing", "blue") == "good"
+        assert drv.execute_registered(code, "blue") == "good"
         dev.context_targets["blue"] = replace(endpoint, fingerprint="unrelated")
         with pytest.raises(d.DriverError, match="CONTEXT_ACCOUNT_REQUIRED"):
-            drv.execute_registered("routing", "blue")
+            drv.execute_registered(code, "blue")
     assert channel.close.call_count == 2
 
 

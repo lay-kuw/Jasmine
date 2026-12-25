@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request, Response, HTTPException, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm.exc import StaleDataError
 from .db import (
     ping_enabled,
     PingEvent,
@@ -127,9 +128,11 @@ def listing(db, u, k):
             or admin(u)
             or (k == "address-groups" and operate(u))
         )
-        return select(Resource).filter_by(kind=k).order_by(
-            Resource.name
-        ), command_resource
+        return select(Resource).filter_by(kind=k).order_by(Resource.name), (
+            (lambda r: command_resource(r) | drivers.catalog.describe(r.data["os"], r.data["code"]))
+            if k == "commands"
+            else command_resource
+        )
     if k == "audit-logs":
         require(admin(u) or "Auditor" in u.roles)
         return select(Audit).order_by(Audit.created.desc()), lambda a: dict(
@@ -658,6 +661,9 @@ def endpoint(req: Request, res: Response, path: str, p: dict | None = None):
         return failure(409, "BUSY")
     except IntegrityError:
         return failure(409, "CONFLICT")
+    except StaleDataError:
+        # The session row was deleted (logout, expiry) while this request updated it.
+        return failure(401, "LOGIN_REQUIRED")
     except drivers.DriverError as e:
         return failure(422, e.code)
     except (KeyError, ValueError, TypeError, AttributeError, IndexError):

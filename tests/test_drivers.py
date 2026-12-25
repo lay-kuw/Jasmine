@@ -58,14 +58,15 @@ class DriverTests(unittest.TestCase):
             channel.recv.side_effect=[b'r#']*(1+int(os in d._PREP))+[b'test\nr#']
             with d.Driver(replace(DEVICE,os=os),NET) as dev:
                 self.assertEqual(dev.get_device_info(),'test')
-                channel.sendall.assert_called_with((cmd['version']+'\n').encode())
+                # A FortiOS device with registered VDOMs runs global commands via "sudo global".
+                prefix='sudo global ' if os=='FortiOS' else ''
+                channel.sendall.assert_called_with((prefix+cmd['version']+'\n').encode())
                 with self.assertRaisesRegex(d.DriverError,'UNREGISTERED'):
                     dev.execute_registered('show version')
                 with self.assertRaisesRegex(d.DriverError,'CONTEXT'):
                     dev.execute_registered('routing','not-registered')
-                if os in ('FortiOS','PAN-OS','ASA'):
-                    with self.assertRaisesRegex(d.DriverError,'CONTEXT_ACCOUNT_REQUIRED'):
-                        dev.execute_registered('version','blue')
+                with self.assertRaisesRegex(d.DriverError,'CONTEXT_COMMAND_UNSUPPORTED'):
+                    dev.execute_registered('version','blue')
 
     @patch('backend.drivers._open')
     def test_vrf_paging_and_cli_error(self,opened):
@@ -77,6 +78,8 @@ class DriverTests(unittest.TestCase):
             channel.sendall.assert_called_with(b' ')
             with self.assertRaisesRegex(d.DriverError,'CLI_ERROR'):
                 dev.get_device_info()
+            # The prompt returned, so the session stays open for the next command.
+            channel.close.assert_not_called()
         channel.close.assert_called_once()
 
     @patch('backend.drivers._open')
@@ -223,5 +226,5 @@ class LegacySSHTests(unittest.TestCase):
         target = DEVICE.target
         dev = replace(DEVICE, os='ASA', contexts=('ctx1',), context_targets={'ctx1': target}, legacy=('aes128-cbc',))
         with d.Driver(dev, NET) as driver:
-            self.assertEqual(driver.execute_registered('version', 'ctx1'), 'ok')
+            self.assertEqual(driver.execute_registered('routing', 'ctx1'), 'ok')
         self.assertTrue(all(c.args[1].legacy == ('aes128-cbc',) for c in opened.call_args_list))

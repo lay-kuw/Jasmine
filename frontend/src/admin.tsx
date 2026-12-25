@@ -53,7 +53,7 @@ export function Editor({path,row={},close}:{path:string,row?:Row,close:()=>void}
  else if(key==='mappings')payload[key]=JSON.parse(value||'[]')
  else if(key==='contexts'){
  payload.contexts=list(value)
- payload.context_credentials=scoped?Object.fromEntries(payload.contexts.map((x:string)=>[x,form.get('credential:'+x)])):{}
+ payload.context_credentials=scoped?Object.fromEntries(payload.contexts.map((x:string)=>[x,form.get('credential:'+x)]).filter(([,v]:[string,FormDataEntryValue|null])=>v)):{}
  }
  else if(key==='allowed'||key==='addresses'||key==='tags')payload[key]=list(value)
  else if(key==='enabled'||key==='ping_enabled'||key==='ping_via_jump'||key==='monitor_polling')payload[key]=!!value
@@ -79,7 +79,8 @@ export function Editor({path,row={},close}:{path:string,row?:Row,close:()=>void}
  <input onChange={e=>key==='contexts'&&setScopes(list(e.target.value))} name={key} type={['password','passphrase'].includes(key)?'password':typeof defaults[key]==='number'?'number':'text'} autoComplete="new-password" defaultValue={['password','passphrase'].includes(key)?'':Array.isArray(val)?val.join(', '):val} required={required}/>}</label>
  })}</div>
  {path==='devices'&&<LegacySSH row={row}/>}
- {path==='devices'&&scoped&&scopes.map(x=><label key={x}>{x} · {t('認証情報','Credentials')}<select name={'credential:'+x} required defaultValue={row.context_credentials?.[x]||''} key={creds.rows.length}><option value="">—</option>{creds.rows.map(r=><option value={r.id} key={r.id}>{r.name}</option>)}</select></label>)}
+ {path==='devices'&&scoped&&scopes.length>0&&<small>{t('空欄なら機器の認証情報のまま切り替えます（FortiOS 7.0 以降の sudo、ASA の changeto、PAN-OS の target-vsys）。専用アカウントを使う場合だけ選択します。','Leave empty to switch with the device credentials (FortiOS 7.0+ sudo, ASA changeto, PAN-OS target-vsys). Choose a scoped account only when needed.')}</small>}
+ {path==='devices'&&scoped&&scopes.map(x=><label key={x}>{x} · {t('専用の認証情報（任意）','Scoped credentials (optional)')}<select name={'credential:'+x} defaultValue={row.context_credentials?.[x]||''} key={creds.rows.length}><option value="">{t('機器と同じ','Same as device')}</option>{creds.rows.map(r=><option value={r.id} key={r.id}>{r.name}</option>)}</select></label>)}
  {path==='settings/ldap'&&<code>{'[{"dn":"CN=Ops,OU=Groups,DC=example,DC=org","role":"Operator","groups":["default"]}]'}</code>}
  {fields[path].includes('fingerprint')&&<small>{t('鍵指紋は信頼できる別経路で確認してください。','Verify fingerprints independently.')}</small>}
  {problem}<button className="primary" disabled={busy}>{t('保存','Save')}</button></form>
@@ -121,7 +122,7 @@ function Resource({path}:{path:string}){
  if(confirm([u.username,label,add?t('許可しますか？','Allow?'):t('取り消しますか？','Revoke?')].join(' · ')))run(()=>api('users/'+u.id,{permissions:add?[...values,key]:values.filter(k=>k!==key)},'PATCH'))
  }}/>{label}</label>
  })}</div>,<button disabled={busy||u.provider==='local'} onClick={()=>confirm(u.username+' · '+(u.enabled?t('無効化','Disable'):t('有効化','Enable')))&&run(()=>api('users/'+u.id,{enabled:!u.enabled},'PATCH'))}>{u.enabled?t('無効化','Disable'):t('有効化','Enable')}</button>])}/>:path==='audit-logs'?<Grid columns={['JST',t('ユーザー','Actor'),t('操作','Action'),t('対象','Resource')]} rows={rows.map(r=>[date(r.created_at),r.actor,r.action,r.resource])}/>:
- path==='commands'?<Grid columns={['OS',t('コマンド','Command'),t('版','Version'),t('承認','Approval'),t('制限時間','Timeout')]} rows={rows.map(c=>[c.os,c.command,c.version,<button disabled={busy} onClick={()=>confirm(c.command)&&run(()=>api(path,{id:c.id,approved:!c.approved}))}>{c.approved?t('承認取消','Revoke'):t('承認','Approve')}</button>,<button disabled={busy||rows.some(other=>other.os===c.os&&other.code===c.code&&other.version>c.version)} onClick={()=>{
+ path==='commands'?<Grid columns={['OS',t('分類','Category'),t('名称','Name'),t('コマンド','Command'),t('版','Version'),t('承認','Approval'),t('制限時間','Timeout')]} rows={rows.map(c=>[c.os,t(c.category_ja||'',c.category_en||''),t(c.title_ja||c.code,c.title_en||c.code),c.command,c.version,<button disabled={busy} onClick={()=>confirm(c.command)&&run(()=>api(path,{id:c.id,approved:!c.approved}))}>{c.approved?t('承認取消','Revoke'):t('承認','Approve')}</button>,<button disabled={busy||rows.some(other=>other.os===c.os&&other.code===c.code&&other.version>c.version)} onClick={()=>{
  const input=prompt(t('新しい版の制限時間（秒）。作成後に承認が必要です。','New revision timeout (seconds). Approval required.'),String(c.timeout||60))
  if(input)run(()=>api(path,{id:c.id,timeout:Number(input)}))
  }}>{c.timeout||60}s · {t('新版','Revise')}</button>])}/>:

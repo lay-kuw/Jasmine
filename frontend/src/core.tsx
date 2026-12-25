@@ -38,7 +38,7 @@ export function useRows(path:string,enabled=true,poll=0){
  const q=useQuery<Row[]>({queryKey:['rows',path],enabled,refetchInterval:poll||false,queryFn:async()=>{
  const all:Row[]=[]
  for(let page=1;;page++){
- const data=await api(path+(path.includes('?')?'&':'?')+'page='+page+'&page_size=50')
+ const data=await api(path+(path.includes('?')?'&':'?')+'page='+page+'&page_size=300')
  if(Array.isArray(data))return data
  all.push(...data.items)
  if(!data.items.length||all.length>=data.total||data.total==null)return all

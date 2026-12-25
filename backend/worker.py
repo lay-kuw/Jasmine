@@ -157,38 +157,42 @@ def capture(db, u, r):
         )
     )
     outputs = []
+    device = connection(db, d)
+    by_code = {c["code"]: c for c in commands}
+    steps = drivers.plan(
+        device, list(by_code), j.data.get("contexts", {}).get(d.id) or ()
+    )
     with (
         slots("capture", d.id, d.data.get("jump_id")),
-        drivers.Driver(connection(db, d), CIDRS) as driver,
+        drivers.Driver(device, CIDRS) as driver,
     ):
-        for context in j.data.get("contexts", {}).get(d.id) or [None]:
-            for c in commands:
-                if cancelled(j.id):
-                    break
-                key = (context + " / " if context else "") + c["command"]
-                row = dict(
-                    key=key,
-                    context=context,
-                    id=c["id"],
-                    version=c["version"],
-                    started=time.time(),
+        for context, code in steps:
+            c = by_code[code]
+            if cancelled(j.id):
+                break
+            key = (context + " / " if context else "") + c["command"]
+            row = dict(
+                key=key,
+                context=context,
+                id=c["id"],
+                version=c["version"],
+                started=time.time(),
+            )
+            try:
+                row.update(
+                    text=driver.execute_registered(
+                        c["code"],
+                        context,
+                        cancelled=lambda: cancelled(j.id),
+                        **({"timeout": c["timeout"]} if "timeout" in c else {}),
+                    ),
+                    status="SUCCESS",
                 )
-                try:
-                    row.update(
-                        text=driver.execute_registered(
-                            c["code"],
-                            context,
-                            cancelled=lambda: cancelled(j.id),
-                            **({"timeout": c["timeout"]} if "timeout" in c else {}),
-                        ),
-                        status="SUCCESS",
-                    )
-                except drivers.DriverError as e:
-                    row.update(text=e.partial, status="FAILED", error=e.code)
-                outputs.append(row | dict(ended=time.time()))
-                if row["status"] == "FAILED":
-                    break
-            if outputs and outputs[-1]["status"] == "FAILED":
+            except drivers.DriverError as e:
+                row.update(text=e.partial, status="FAILED", error=e.code)
+            outputs.append(row | dict(ended=time.time()))
+            # A CLI error (feature not enabled, no privilege) leaves the session usable.
+            if row["status"] == "FAILED" and row["error"] != "CLI_ERROR":
                 break
     if not outputs:
         return "CANCELLED", {}
