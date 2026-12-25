@@ -95,6 +95,14 @@ class DriverTests(unittest.TestCase):
             with d.Driver(replace(DEVICE,os=os),NET) as dev:
                 self.assertEqual(dev.get_device_info().split('\n')[0],reply.decode().split('\n')[0])
 
+    def test_cli_error_patterns(self):
+        for line in ('% VRF GHOST does not exist','% This command is not authorized','Unknown action 0',
+                     'Server error : vsys9 is not a valid vsys','Command authorization failed'):
+            self.assertTrue(d._ERROR.search('out\n'+line),line)
+        # Syslog messages in "show logging" are output, not CLI errors.
+        for line in ('%IPSEC-3-NOT_FOUND: peer 192.0.2.1 does not exist','%BGP-5-ADJCHANGE: neighbor 192.0.2.2 Up'):
+            self.assertIsNone(d._ERROR.search('out\n'+line),line)
+
     @patch('backend.drivers._open')
     def test_banner_is_not_cli_error(self,opened):
         channel=opened.return_value.open_session.return_value

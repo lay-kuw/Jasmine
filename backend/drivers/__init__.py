@@ -224,7 +224,7 @@ def _clean(text):
 
 _ERROR = re.compile(
     r"(?im)^[ \t]*(?:%[ \t]*(?:invalid|incomplete|ambiguous|error|authorization|permission|access denied|insufficient privileges)|"
-    r"%[ \t]*this command is not authorized|%[^\n]*\bdoes not exist|command fail|command parse error|syntax error|invalid syntax|"
+    r"%[ \t]*this command is not authorized|%[ \t]+[^\n]*\bdoes not exist|command fail|command parse error|syntax error|invalid syntax|"
     r"unknown command|unknown action|server error|permission denied|access denied|error:|command authorization failed|"
     r"insufficient privileges|not authorized|authorization failed|invalid input detected)"
 )
